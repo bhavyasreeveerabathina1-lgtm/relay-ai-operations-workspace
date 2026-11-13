@@ -40,4 +40,8 @@
 
 - [x] Serve a route manifest for the complete current page route set.
 - [x] Keep the interface responsive and keyboard-friendly for common controls.
-- [ ] Connect a real collector or persisted profiling dataset in a follow-up slice.
+- [x] Keep AWS, GCP, Azure, and Electricity Maps in simulation fallback mode by default when provider credentials are placeholders.
+- [x] Expose authenticated `POST /v1/metrics` for OTLP/eBPF JSON batches using `EBPF_OTLP_TOKEN`.
+- [x] Expose authenticated `POST /api/llvm/ingest` for LLVM/static-analysis JSON reports using `LLVM_INGEST_TOKEN`.
+- [x] Expose `GET /api/ingest/status` without secret values so the dashboard can show simulation versus live mode.
+- [ ] Connect a persisted profiling dataset and provider-specific metric adapters after target resource identifiers are confirmed.

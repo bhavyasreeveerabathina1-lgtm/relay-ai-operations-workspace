@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowDownRight,
@@ -332,6 +332,16 @@ export default function Home() {
   const [sortDesc, setSortDesc] = useState(true);
   const [serviceSearch, setServiceSearch] = useState("");
   const [showAllFindings, setShowAllFindings] = useState(false);
+  const [dataMode, setDataMode] = useState<"simulation" | "live">("simulation");
+
+  useEffect(() => {
+    fetch("/api/ingest/status")
+      .then(response => response.ok ? response.json() : null)
+      .then(status => {
+        if (status?.mode === "live") setDataMode("live");
+      })
+      .catch(() => setDataMode("simulation"));
+  }, []);
 
   const selectedService = services.find(service => service.id === selectedServiceId) ?? services[0];
   const filteredServices = useMemo(() => {
@@ -469,7 +479,7 @@ export default function Home() {
         <div className="sidebar-bottom"><div className="workspace-card"><div className="workspace-avatar">CP</div><div><strong>cloud-microservices</strong><span>workspace / default</span></div><ChevronDown size={14} /></div><button className="nav-item" onClick={() => toast.info("Settings", { description: "Workspace settings are not connected in demo mode." })}><Settings2 size={17} strokeWidth={1.8} /><span>Settings</span></button><div className="sidebar-footer"><span className="status-dot online" />pipeline healthy <span>v0.4.2</span></div></div>
       </aside>
       <main className="app-main">
-        <header className="topbar"><div className="breadcrumb"><span>cloud-microservices</span><span className="breadcrumb-slash">/</span><strong>{navItems.find(item => item.id === view)?.label ?? "Methodology"}</strong></div><div className="topbar-actions"><span className="topbar-status"><span className="status-dot online" />collector online</span><button className="icon-button" aria-label="Notifications" onClick={() => toast.info("No new alerts", { description: "The profiling pipeline is healthy." })}><Bell size={16} /></button><button className="icon-button" aria-label="Help" onClick={() => selectView("methodology")}><CircleHelp size={16} /></button><div className="user-avatar">AL</div></div></header>
+        <header className="topbar"><div className="breadcrumb"><span>cloud-microservices</span><span className="breadcrumb-slash">/</span><strong>{navItems.find(item => item.id === view)?.label ?? "Methodology"}</strong></div><div className="topbar-actions"><span className="topbar-status"><span className={`status-dot ${dataMode === "live" ? "online" : ""}`} />{dataMode === "live" ? "live sources" : "simulation fallback"}</span><button className="icon-button" aria-label="Notifications" onClick={() => toast.info("No new alerts", { description: "The profiling pipeline is healthy." })}><Bell size={16} /></button><button className="icon-button" aria-label="Help" onClick={() => selectView("methodology")}><CircleHelp size={16} /></button><div className="user-avatar">AL</div></div></header>
         <div className="content-wrap">{content}</div>
       </main>
     </div>
