@@ -24,7 +24,7 @@ Example shape:
 }
 ```
 
-Each accepted OTLP batch is normalized immediately. Joule/kWh metrics are used directly; CPU-time metrics are converted with `PROFILER_CPU_WATTS` (50 W by default). Carbon is derived from `CARBON_INTENSITY_G_PER_KWH` (400 gCO₂e/kWh by default). `service.name`, `code.function`, `function.name`, `function`, and `span.name` attributes populate service and function aggregates. The normalized snapshot is bounded in process memory and exposed at `GET /api/metrics/live`.
+Each accepted OTLP batch is normalized immediately. Joule/kWh metrics are used directly; CPU-time metrics are converted with `PROFILER_CPU_WATTS` (50 W by default). Carbon is derived from `CARBON_INTENSITY_G_PER_KWH` (400 gCO₂e/kWh by default). `service.name`, `code.function`, `function.name`, `function`, and `span.name` attributes populate service and function aggregates. The raw payload is stored in `profiler_batches`, each normalized point is stored in `profiler_samples`, and the latest aggregate is stored as JSON in `profiler_snapshots`. Startup hydrates the latest snapshot and all normalized samples before the server begins listening, so later batches extend the durable totals rather than replacing them.
 
 ## LLVM reports
 
@@ -33,6 +33,8 @@ Send one report object or an array of report objects to `POST /api/llvm/ingest` 
 ## Status
 
 `GET /api/ingest/status` is unauthenticated and returns the current mode and readiness of the two ingestion tokens. It never returns secret values. The UI polls `GET /api/metrics/live` every three seconds and labels the header `live sources` as soon as an authenticated OTLP batch has been accepted. Before the first batch, it stays in simulation fallback mode. The live snapshot drives the energy, carbon, service, trend, and function-profiler charts.
+
+The project uses the managed MySQL database through Drizzle because published containers have ephemeral filesystems; a local SQLite file would not survive instance replacement or be shared across concurrent instances. If storage is unavailable, ingestion returns `503` instead of reporting a batch as durably accepted.
 
 ## Provider adapters
 

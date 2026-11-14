@@ -47,4 +47,6 @@
 - [x] Normalize accepted OTLP/eBPF metric points into Joules, kWh, gCO₂e, service aggregates, function hotspots, and time-series buckets.
 - [x] Expose `GET /api/metrics/live` and switch the dashboard from simulation fallback to live mode after the first accepted OTLP batch.
 - [x] Drive dashboard energy, carbon, service, trend, and function-level profiler charts from the normalized live snapshot.
-- [ ] Connect a persisted profiling dataset and provider-specific metric adapters after target resource identifiers are confirmed.
+- [x] Persist raw OTLP/eBPF batches, normalized samples, and latest service/function aggregate snapshots in the managed database.
+- [x] Hydrate `GET /api/metrics/live` from durable storage before the server accepts traffic, and extend existing totals when new batches arrive after restart.
+- [ ] Connect provider-specific metric adapters after target AWS, GCP, Azure, and Electricity Maps resource identifiers are confirmed.

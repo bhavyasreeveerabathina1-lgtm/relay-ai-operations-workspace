@@ -1,9 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
+import { ensureProfilerStorage, loadLatestProfilerSnapshot, loadProfilerSamples, persistLlvmBatch, persistOtlpBatch } from "./profiler-storage";
 
 type JsonRecord = Record<string, unknown>;
 type StoredBatch = { receivedAt: string; kind: "otlp" | "llvm"; payload: unknown; bytes: number };
-type NormalizedSample = {
+export type NormalizedSample = {
   timestamp: string;
   service: string;
   functionName: string;
@@ -177,7 +178,7 @@ function normalizeOtlp(payload: JsonRecord): NormalizedSample[] {
   return samples;
 }
 
-function buildSnapshot(samples: NormalizedSample[], receivedAt: string): LiveSnapshot {
+function buildSnapshot(samples: NormalizedSample[], receivedAt: string, batchCount = batches.length): LiveSnapshot {
   const intensity = Math.max(1, Number(process.env.CARBON_INTENSITY_G_PER_KWH || "400"));
   const serviceMap = new Map<string, { energyJoules: number; requestCount: number; sampleCount: number; functions: Map<string, { energyJoules: number; samples: number }> }>();
   const functionMap = new Map<string, { service: string; energyJoules: number; samples: number }>();
@@ -214,7 +215,7 @@ function buildSnapshot(samples: NormalizedSample[], receivedAt: string): LiveSna
   }).sort((a, b) => b.energyJoules - a.energyJoules);
   const functions = Array.from(functionMap.entries()).map(([key, fn]) => ({ name: key.split("::").slice(1).join("::"), service: fn.service, energyJoules: fn.energyJoules, carbonGrams: fn.energyJoules / 3_600_000 * intensity, samples: fn.samples })).sort((a, b) => b.energyJoules - a.energyJoules).slice(0, 12);
   const trend = Array.from(buckets.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([time, bucket]) => ({ time, energy: bucket.energy, carbon: bucket.energy * intensity / 1000, requests: bucket.requests }));
-  return { mode: "live", receivedAt, batchCount: batches.length, metricCount: samples.length, energyJoules, energyKwh: energyJoules / 3_600_000, carbonGrams: energyJoules / 3_600_000 * intensity, carbonKg: energyJoules / 3_600_000 * intensity / 1000, carbonIntensityGPerKwh: intensity, requestCount, sampleCount, services, functions, trend };
+  return { mode: "live", receivedAt, batchCount, metricCount: samples.length, energyJoules, energyKwh: energyJoules / 3_600_000, carbonGrams: energyJoules / 3_600_000 * intensity, carbonKg: energyJoules / 3_600_000 * intensity / 1000, carbonIntensityGPerKwh: intensity, requestCount, sampleCount, services, functions, trend };
 }
 
 function countOtlpMetrics(payload: JsonRecord) {
@@ -234,7 +235,12 @@ function saveBatch(kind: StoredBatch["kind"], payload: unknown, request: Request
   return { accepted: true, kind, receivedAt, bytes, source: request.ip, bufferedBatches: batches.length };
 }
 
-export function registerIngestionRoutes(app: { post: Function; get: Function }) {
+export async function registerIngestionRoutes(app: { post: Function; get: Function }) {
+  let storageAvailable = await ensureProfilerStorage();
+  liveSnapshot = await loadLatestProfilerSnapshot();
+  let persistedSamples = await loadProfilerSamples();
+  let persistedBatchCount = liveSnapshot?.batchCount ?? 0;
+
   app.post("/v1/metrics", (request: Request, response: Response) => {
     if (!requireToken(request, response, process.env.EBPF_OTLP_TOKEN, "EBPF_OTLP_TOKEN")) return;
     const payload = request.body as unknown;
@@ -242,10 +248,22 @@ export function registerIngestionRoutes(app: { post: Function; get: Function }) 
       response.status(400).json({ error: "Expected an OTLP JSON payload with resourceMetrics[]" });
       return;
     }
+    const resourceMetrics = payload.resourceMetrics as unknown[];
     const result = saveBatch("otlp", payload, request);
-    const samples = batches.filter(batch => batch.kind === "otlp").flatMap(batch => normalizeOtlp(batch.payload as JsonRecord));
-    liveSnapshot = buildSnapshot(samples, result.receivedAt);
-    response.status(202).json({ ...result, metricGroups: payload.resourceMetrics.length, metrics: countOtlpMetrics(payload), normalizedSamples: samples.length, energyJoules: liveSnapshot.energyJoules, carbonGrams: liveSnapshot.carbonGrams });
+    const newSamples = normalizeOtlp(payload);
+    const candidateSamples = persistedSamples.concat(newSamples);
+    const candidateSnapshot = buildSnapshot(candidateSamples, result.receivedAt, persistedBatchCount + 1);
+    persistOtlpBatch({ payload, receivedAt: result.receivedAt, source: request.ip ?? "unknown", bytes: result.bytes, samples: newSamples, snapshot: candidateSnapshot }).then(stored => {
+      storageAvailable = stored;
+      if (!stored) {
+        response.status(503).json({ error: "Profiler storage is unavailable; telemetry was not accepted as durable data" });
+        return;
+      }
+      persistedSamples = candidateSamples;
+      persistedBatchCount += 1;
+      liveSnapshot = candidateSnapshot;
+      response.status(202).json({ ...result, metricGroups: resourceMetrics.length, metrics: countOtlpMetrics(payload), normalizedSamples: newSamples.length, energyJoules: candidateSnapshot.energyJoules, carbonGrams: candidateSnapshot.carbonGrams, persisted: true });
+    });
   });
 
   app.post("/api/llvm/ingest", (request: Request, response: Response) => {
@@ -257,7 +275,14 @@ export function registerIngestionRoutes(app: { post: Function; get: Function }) 
       return;
     }
     const result = saveBatch("llvm", payload, request);
-    response.status(202).json({ ...result, reports: reports.length });
+    persistLlvmBatch({ payload, receivedAt: result.receivedAt, source: request.ip ?? "unknown", bytes: result.bytes }).then(stored => {
+      storageAvailable = stored;
+      if (!stored) {
+        response.status(503).json({ error: "Profiler storage is unavailable; LLVM data was not accepted as durable data" });
+        return;
+      }
+      response.status(202).json({ ...result, reports: reports.length, persisted: true });
+    });
   });
 
   app.get("/api/metrics/live", (_request: Request, response: Response) => {
@@ -267,7 +292,7 @@ export function registerIngestionRoutes(app: { post: Function; get: Function }) 
 
   app.get("/api/ingest/status", (_request: Request, response: Response) => {
     const live = Boolean(liveSnapshot);
-    response.json({ mode: live ? "live" : "simulation", simulationFallback: !live, sources: { aws: "simulation", gcp: "simulation", azure: "simulation", carbonIntensity: live ? "derived-from-configured-factor" : "simulation", ebpfOtlp: process.env.EBPF_OTLP_TOKEN ? "ready" : "not_configured", llvm: process.env.LLVM_INGEST_TOKEN ? "ready" : "not_configured" }, bufferedBatches: batches.length, maxBufferedBatches: MAX_BATCHES, normalizedSamples: liveSnapshot?.metricCount ?? 0, note: live ? "Live OTLP telemetry is driving the dashboard calculation layer." : "Waiting for the first authenticated OTLP batch." });
+    response.json({ mode: live ? "live" : "simulation", simulationFallback: !live, sources: { aws: "simulation", gcp: "simulation", azure: "simulation", carbonIntensity: live ? "derived-from-configured-factor" : "simulation", ebpfOtlp: process.env.EBPF_OTLP_TOKEN ? "ready" : "not_configured", llvm: process.env.LLVM_INGEST_TOKEN ? "ready" : "not_configured" }, storage: { available: storageAvailable, backend: storageAvailable ? "managed-mysql" : "unavailable" }, bufferedBatches: liveSnapshot?.batchCount ?? batches.length, maxBufferedBatches: MAX_BATCHES, normalizedSamples: liveSnapshot?.metricCount ?? 0, note: live ? "Live OTLP telemetry is driving the dashboard calculation layer and is hydrated from durable storage." : "Waiting for the first authenticated OTLP batch." });
   });
 }
 
