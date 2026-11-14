@@ -74,6 +74,23 @@ type Service = {
   requests: string;
 };
 
+type LiveSnapshot = {
+  mode: "live" | "simulation";
+  receivedAt: string | null;
+  batchCount: number;
+  metricCount: number;
+  energyJoules: number;
+  energyKwh: number;
+  carbonGrams: number;
+  carbonKg: number;
+  carbonIntensityGPerKwh: number;
+  requestCount: number;
+  sampleCount: number;
+  services: Array<{ id: string; name: string; energyJoules: number; energyKwh: number; carbonGrams: number; requestCount: number; sampleCount: number; utilization: number; efficiency: number; trend: number; hotspot: string; functions: Array<{ name: string; energyJoules: number; carbonGrams: number; samples: number }> }>;
+  functions: Array<{ name: string; service: string; energyJoules: number; carbonGrams: number; samples: number }>;
+  trend: Array<{ time: string; energy: number; carbon: number; requests: number }>;
+};
+
 const services: Service[] = [
   {
     id: "edge-router",
@@ -333,20 +350,46 @@ export default function Home() {
   const [serviceSearch, setServiceSearch] = useState("");
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [dataMode, setDataMode] = useState<"simulation" | "live">("simulation");
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveSnapshot | null>(null);
 
   useEffect(() => {
-    fetch("/api/ingest/status")
-      .then(response => response.ok ? response.json() : null)
-      .then(status => {
-        if (status?.mode === "live") setDataMode("live");
+    let active = true;
+    const refreshLiveSnapshot = () => fetch("/api/metrics/live", { cache: "no-store" })
+      .then(response => response.ok ? response.json() as Promise<LiveSnapshot> : null)
+      .then(snapshot => {
+        if (!active || !snapshot) return;
+        setLiveSnapshot(snapshot.mode === "live" ? snapshot : null);
+        setDataMode(snapshot.mode === "live" ? "live" : "simulation");
       })
-      .catch(() => setDataMode("simulation"));
+      .catch(() => { if (active) setDataMode("simulation"); });
+    refreshLiveSnapshot();
+    const timer = window.setInterval(refreshLiveSnapshot, 3000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
 
-  const selectedService = services.find(service => service.id === selectedServiceId) ?? services[0];
+  const displayedServices: Service[] = liveSnapshot?.services.length ? liveSnapshot.services.map((service, index) => ({
+    id: service.id,
+    name: service.name,
+    team: "Live telemetry",
+    runtime: "eBPF / OTLP",
+    energy: service.energyKwh,
+    carbon: service.carbonGrams / 1000,
+    utilization: service.utilization,
+    efficiency: service.efficiency,
+    trend: service.trend,
+    status: index === 0 ? "hot" : service.energyKwh > (liveSnapshot.energyKwh / 3) ? "watch" : "stable",
+    color: ["#c8f169", "#8db9ff", "#ff966f", "#d4b4ff", "#8fe2c3", "#ffd36b"][index % 6],
+    description: "Service aggregate normalized from the incoming eBPF telemetry stream.",
+    hotspot: service.hotspot,
+    codeRegion: "live telemetry / normalized",
+    requests: `${formatNumber(service.requestCount / 1_000_000, 2)}M events`,
+  })) : services;
+  const displayedTrend = liveSnapshot?.trend.length ? liveSnapshot.trend : trendData;
+  const displayedFunctions = liveSnapshot?.functions ?? [];
+  const selectedService = displayedServices.find(service => service.id === selectedServiceId) ?? displayedServices[0];
   const filteredServices = useMemo(() => {
     const query = serviceSearch.toLowerCase().trim();
-    return services
+    return displayedServices
       .filter(service => !query || `${service.name} ${service.team} ${service.runtime}`.toLowerCase().includes(query))
       .sort((a, b) => {
         const aValue = sortKey === "name" ? a.name : a[sortKey];
@@ -354,7 +397,7 @@ export default function Home() {
         if (typeof aValue === "string" && typeof bValue === "string") return sortDesc ? bValue.localeCompare(aValue) : aValue.localeCompare(bValue);
         return sortDesc ? Number(bValue) - Number(aValue) : Number(aValue) - Number(bValue);
       });
-  }, [serviceSearch, sortDesc, sortKey]);
+  }, [displayedServices, serviceSearch, sortDesc, sortKey]);
 
   const selectView = (nextView: View) => {
     setView(nextView);
@@ -383,15 +426,15 @@ export default function Home() {
       />
 
       <div className="context-strip">
-        <div className="context-primary"><span className="live-dot" />Profiling live <span className="context-divider" /> Last sample 4m ago</div>
+        <div className="context-primary"><span className="live-dot" />{dataMode === "live" ? "Profiling live" : "Waiting for telemetry"} <span className="context-divider" /> {liveSnapshot?.receivedAt ? `Last sample ${new Date(liveSnapshot.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "Simulation fallback"}</div>
         <div className="context-secondary"><span className="context-label">RUN</span><select value={run} onChange={event => setRun(event.target.value)}><option value="run-042">run-042 · optimized candidate</option><option value="run-041">run-041 · baseline</option><option value="run-038">run-038 · canary</option></select><span className="context-label">WINDOW</span><select value={range} onChange={event => setRange(event.target.value)}><option>24 hours</option><option>7 days</option><option>30 days</option></select></div>
       </div>
 
       <section className="metric-grid">
-        <MetricCard label="Estimated energy" value="182.0" unit="kWh / 24h" delta="−11.8%" note="vs. previous run" icon={Bolt} tone="lime" />
-        <MetricCard label="Carbon intensity" value="59.8" unit="kg CO₂e" delta="−8.4%" note="grid mix adjusted" icon={Leaf} tone="blue" />
-        <MetricCard label="Workload volume" value="101.8" unit="M requests" delta="+6.2%" note="across 6 services" icon={Activity} tone="amber" />
-        <MetricCard label="Optimization headroom" value="24.6" unit="% projected" delta="+4.1 pts" note="9 findings open" icon={Sparkles} tone="coral" />
+        <MetricCard label="Estimated energy" value={liveSnapshot ? formatNumber(liveSnapshot.energyKwh) : "182.0"} unit="kWh / live window" delta={liveSnapshot ? "LIVE" : "−11.8%"} note={liveSnapshot ? `${liveSnapshot.energyJoules.toLocaleString()} J normalized` : "vs. previous run"} icon={Bolt} tone="lime" />
+        <MetricCard label="Carbon emissions" value={liveSnapshot ? formatNumber(liveSnapshot.carbonKg) : "59.8"} unit="kg CO₂e" delta={liveSnapshot ? `${formatNumber(liveSnapshot.carbonIntensityGPerKwh, 0)} g/kWh` : "−8.4%"} note={liveSnapshot ? "derived from live energy" : "grid mix adjusted"} icon={Leaf} tone="blue" />
+        <MetricCard label="Workload volume" value={liveSnapshot ? formatNumber(liveSnapshot.requestCount / 1_000_000, 2) : "101.8"} unit="M events" delta={liveSnapshot ? `${liveSnapshot.sampleCount.toLocaleString()} samples` : "+6.2%"} note={liveSnapshot ? `across ${displayedServices.length} live services` : "across 6 services"} icon={Activity} tone="amber" />
+        <MetricCard label="Function hotspots" value={liveSnapshot ? String(displayedFunctions.length) : "24.6"} unit={liveSnapshot ? "functions profiled" : "% projected"} delta={liveSnapshot ? "LIVE" : "+4.1 pts"} note={liveSnapshot ? "ranked by normalized Joules" : "9 findings open"} icon={Sparkles} tone="coral" />
       </section>
 
       <section className="overview-grid">
@@ -400,7 +443,7 @@ export default function Home() {
             <div><span className="eyebrow">Workload signal</span><h2>Energy follows traffic — not always linearly.</h2></div>
             <div className="legend"><span><i className="legend-swatch lime" />energy kWh</span><span><i className="legend-swatch blue" />carbon kg</span></div>
           </div>
-          <div className="chart-wrap large-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={trendData} margin={{ top: 10, right: 8, left: -22, bottom: 0 }}>
+          <div className="chart-wrap large-chart"><ResponsiveContainer width="100%" height="100%"><AreaChart data={displayedTrend} margin={{ top: 10, right: 8, left: -22, bottom: 0 }}>
             <defs><linearGradient id="energyFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#c8f169" stopOpacity={0.28} /><stop offset="100%" stopColor="#c8f169" stopOpacity={0} /></linearGradient><linearGradient id="carbonFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#8db9ff" stopOpacity={0.2} /><stop offset="100%" stopColor="#8db9ff" stopOpacity={0} /></linearGradient></defs>
             <CartesianGrid strokeDasharray="2 6" stroke="#25322d" vertical={false} /><XAxis dataKey="time" tick={{ fill: "#71817a", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis tick={{ fill: "#71817a", fontSize: 11 }} axisLine={false} tickLine={false} /><RechartsTooltip contentStyle={{ background: "#15201d", border: "1px solid #35443e", borderRadius: 8, color: "#e9f0eb", fontSize: 12 }} labelStyle={{ color: "#91a29a" }} /><Area type="monotone" dataKey="energy" stroke="#c8f169" strokeWidth={2.5} fill="url(#energyFill)" /><Area type="monotone" dataKey="carbon" stroke="#8db9ff" strokeWidth={1.8} fill="url(#carbonFill)" /></AreaChart></ResponsiveContainer></div>
           <div className="chart-footnote"><span><span className="telemetry-mark" />Peak load at 16:00 UTC</span><span>Source: eBPF sample + regional grid factor</span></div>
@@ -414,10 +457,16 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="panel function-panel">
+        <div className="panel-heading"><div><span className="eyebrow">Function profiler</span><h2>Where the Joules accumulate.</h2></div><div className="legend"><span><i className="legend-swatch coral" />energy kWh</span><span><i className="legend-swatch blue" />carbon kg</span></div></div>
+        {displayedFunctions.length ? <div className="chart-wrap function-chart"><ResponsiveContainer width="100%" height="100%"><BarChart data={displayedFunctions.slice(0, 8).map(fn => ({ name: fn.name.length > 20 ? `${fn.name.slice(0, 20)}…` : fn.name, energy: fn.energyJoules / 3_600_000, carbon: fn.carbonGrams / 1000 }))} layout="vertical" margin={{ top: 4, right: 12, left: 12, bottom: 0 }}><CartesianGrid strokeDasharray="2 6" stroke="#25322d" horizontal={false} /><XAxis type="number" tick={{ fill: "#71817a", fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="name" width={150} tick={{ fill: "#aab8b0", fontSize: 10 }} axisLine={false} tickLine={false} /><RechartsTooltip contentStyle={{ background: "#15201d", border: "1px solid #35443e", borderRadius: 8, color: "#e9f0eb", fontSize: 12 }} /><Bar dataKey="energy" name="kWh" fill="#ff966f" radius={[0, 3, 3, 0]} barSize={12} /></BarChart></ResponsiveContainer></div> : <div className="empty-live-state"><Radio size={16} /><span>Send an authenticated OTLP batch to populate function-level energy and carbon charts.</span></div>}
+        <div className="chart-footnote"><span><span className="telemetry-mark" />Normalized from incoming metric attributes such as <span className="mono">code.function</span></span><span>{liveSnapshot ? `${liveSnapshot.metricCount} metric points · ${liveSnapshot.carbonIntensityGPerKwh} gCO₂e/kWh` : "simulation fallback"}</span></div>
+      </section>
+
       <section className="lower-grid">
         <div className="panel panel-table">
           <div className="panel-heading"><div><span className="eyebrow">Service readout</span><h2>Largest energy contributors</h2></div><button className="text-button" onClick={() => selectView("services")}>View all services <ArrowUpRight size={14} /></button></div>
-          <div className="mini-service-list">{services.slice(0, 4).map(service => <button className="mini-service-row" key={service.id} onClick={() => { setSelectedServiceId(service.id); selectView("services"); }}><span className="service-dot" style={{ background: service.color }} /><span className="mini-service-name">{service.name}<small>{service.team} · {service.runtime}</small></span><span className="mini-service-value">{formatNumber(service.energy)} <small>kWh</small></span><span className={service.trend < 0 ? "delta positive" : "delta negative"}>{service.trend < 0 ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />}{Math.abs(service.trend).toFixed(1)}%</span></button>)}</div>
+          <div className="mini-service-list">{displayedServices.slice(0, 4).map(service => <button className="mini-service-row" key={service.id} onClick={() => { setSelectedServiceId(service.id); selectView("services"); }}><span className="service-dot" style={{ background: service.color }} /><span className="mini-service-name">{service.name}<small>{service.team} · {service.runtime}</small></span><span className="mini-service-value">{formatNumber(service.energy)} <small>kWh</small></span><span className={service.trend < 0 ? "delta positive" : "delta negative"}>{service.trend < 0 ? <ArrowDownRight size={13} /> : <ArrowUpRight size={13} />}{Math.abs(service.trend).toFixed(1)}%</span></button>)}</div>
         </div>
         <div className="panel queue-panel"><div className="panel-heading"><div><span className="eyebrow">Compiler queue</span><h2>Next best intervention</h2></div><span className="priority-tag">P1</span></div><div className="queue-item"><div className="queue-icon"><Code2 size={17} /></div><div><strong>Hoist invariant risk features</strong><p>checkout-core · <span className="mono">risk/model.cc:281</span></p></div></div><div className="queue-impact"><div><span>Projected reduction</span><strong>9.9 kWh <small>/ 24h</small></strong></div><div><span>Confidence</span><strong>0.87</strong></div></div><button className="button button-primary full-width" onClick={() => selectView("findings")}>Trace finding <ArrowUpRight size={14} /></button></div>
       </section>
@@ -429,7 +478,7 @@ export default function Home() {
       <PageHeader eyebrow="Services / inventory" title="The workload, decomposed." description="Rank every service by what it costs to move one request through the system." action={<button className="button button-quiet" onClick={() => toast.info("Collector boundary", { description: "Future ingestion will replace this demo dataset through the profiling API." })}><Radio size={15} />Ingestion boundary</button>} />
       <div className="service-toolbar"><div className="search-field"><Search size={15} /><input value={serviceSearch} onChange={event => setServiceSearch(event.target.value)} placeholder="Filter services, teams, runtimes" /></div><div className="toolbar-controls"><label className="select-control"><span>Environment</span><select value={environment} onChange={event => setEnvironment(event.target.value)}><option>production</option><option>staging</option><option>canary</option></select><ChevronDown size={13} /></label><button className="button button-quiet" onClick={() => toast.success("Inventory refreshed", { description: "Demo samples are current as of 06:12 UTC." })}><RefreshCw size={14} />Refresh</button></div></div>
       <div className="services-layout"><div className="panel table-panel"><div className="table-header-row"><span>service</span><button onClick={() => handleSort("energy")}>energy <ChevronDown size={12} /></button><button onClick={() => handleSort("carbon")}>carbon <ChevronDown size={12} /></button><button onClick={() => handleSort("utilization")}>utilization <ChevronDown size={12} /></button><button onClick={() => handleSort("efficiency")}>efficiency <ChevronDown size={12} /></button><span>state</span></div>{filteredServices.map(service => <button className={`service-table-row ${selectedService.id === service.id ? "selected" : ""}`} key={service.id} onClick={() => setSelectedServiceId(service.id)}><span className="service-identity"><span className="service-dot" style={{ background: service.color }} /><span><strong>{service.name}</strong><small>{service.team} · {service.runtime}</small></span></span><span><b>{formatNumber(service.energy)}</b><small>kWh</small></span><span><b>{formatNumber(service.carbon)}</b><small>kg</small></span><span><b>{service.utilization}</b><small>%</small></span><span className="efficiency-cell"><b>{service.efficiency}</b><span className="micro-progress"><i style={{ width: `${service.efficiency}%` }} /></span></span><StatusPill status={service.status} /></button>)}</div>
-        <div className="panel service-detail"><div className="detail-top"><div><span className="eyebrow">Selected service</span><h2><span className="service-dot" style={{ background: selectedService.color }} />{selectedService.name}</h2><p>{selectedService.description}</p></div><StatusPill status={selectedService.status} /></div><div className="detail-stats"><div><span>24h energy</span><strong>{formatNumber(selectedService.energy)} <small>kWh</small></strong></div><div><span>carbon share</span><strong>{((selectedService.carbon / 59.8) * 100).toFixed(1)}<small>%</small></strong></div><div><span>request volume</span><strong>{selectedService.requests}</strong></div></div><div className="detail-section"><span className="eyebrow">Hot path</span><div className="code-callout"><Terminal size={15} /><div><strong>{selectedService.hotspot}</strong><span>{selectedService.codeRegion}</span></div><ExternalLink size={14} /></div></div><div className="detail-section"><span className="eyebrow">Energy profile</span><div className="sparkline"><ResponsiveContainer width="100%" height="100%"><RechartsLineChart data={trendData}><Line type="monotone" dataKey="energy" stroke={selectedService.color} strokeWidth={2.3} dot={false} /></RechartsLineChart></ResponsiveContainer></div></div><button className="button button-primary full-width" onClick={() => selectView("findings")}>Open linked findings <ArrowUpRight size={14} /></button></div></div>
+        <div className="panel service-detail"><div className="detail-top"><div><span className="eyebrow">Selected service</span><h2><span className="service-dot" style={{ background: selectedService.color }} />{selectedService.name}</h2><p>{selectedService.description}</p></div><StatusPill status={selectedService.status} /></div><div className="detail-stats"><div><span>24h energy</span><strong>{formatNumber(selectedService.energy)} <small>kWh</small></strong></div><div><span>carbon share</span><strong>{((selectedService.carbon / (liveSnapshot?.carbonKg || 59.8)) * 100).toFixed(1)}<small>%</small></strong></div><div><span>request volume</span><strong>{selectedService.requests}</strong></div></div><div className="detail-section"><span className="eyebrow">Hot path</span><div className="code-callout"><Terminal size={15} /><div><strong>{selectedService.hotspot}</strong><span>{selectedService.codeRegion}</span></div><ExternalLink size={14} /></div></div><div className="detail-section"><span className="eyebrow">Energy profile</span><div className="sparkline"><ResponsiveContainer width="100%" height="100%"><RechartsLineChart data={displayedTrend}><Line type="monotone" dataKey="energy" stroke={selectedService.color} strokeWidth={2.3} dot={false} /></RechartsLineChart></ResponsiveContainer></div></div><button className="button button-primary full-width" onClick={() => selectView("findings")}>Open linked findings <ArrowUpRight size={14} /></button></div></div>
     </>
   );
 
@@ -461,9 +510,9 @@ export default function Home() {
   const renderMethodology = () => (
     <>
       <PageHeader eyebrow="Methodology / provenance" title="Know what the number means." description="Every estimate carries its assumptions. The profiler is only useful when the boundary is visible." action={<button className="button button-quiet" onClick={() => toast.info("Methodology copied", { description: "The active assumptions are ready to share with your team." })}><ExternalLink size={15} />Share assumptions</button>} />
-      <div className="methodology-banner"><div className="banner-mark"><Info size={18} /></div><div><strong>Demo data / representative values</strong><p>This workspace is operating on synthetic traces shaped like a production microservice workload. No live customer traffic or production infrastructure is connected.</p></div><span className="status-pill status-watch"><span className="status-dot" />explicit boundary</span></div>
+      <div className="methodology-banner"><div className="banner-mark"><Info size={18} /></div><div><strong>{dataMode === "live" ? "Live OTLP data / normalized values" : "Simulation fallback / waiting for telemetry"}</strong><p>{dataMode === "live" ? "Energy and carbon charts are calculated from accepted eBPF/OTLP samples. Cloud provider and public grid adapters remain separately controlled." : "This workspace is using representative values until the first authenticated OTLP batch arrives."}</p></div><span className={`status-pill ${dataMode === "live" ? "status-stable" : "status-watch"}`}><span className="status-dot" />{dataMode === "live" ? "live boundary" : "explicit boundary"}</span></div>
       <div className="method-grid"><div className="panel method-card"><div className="method-card-icon"><Bolt size={17} /></div><span className="eyebrow">01 / Energy estimate</span><h2>Samples × residency × draw</h2><p>CPU samples are weighted by observed residency and a runtime-specific draw coefficient. I/O and idle power are modeled separately to avoid treating request count as a proxy for energy.</p><div className="formula">E = Σ(samples × residency × P<sub>runtime</sub>)</div></div><div className="panel method-card"><div className="method-card-icon blue"><Leaf size={17} /></div><span className="eyebrow">02 / Carbon input</span><h2>Regional grid mix</h2><p>Carbon output applies hourly regional intensity to the estimated energy window. The demo uses a blended US-East factor with a visible adjustment for renewable coverage.</p><div className="method-meta"><span>input</span><b>328 gCO₂e / kWh</b></div></div><div className="panel method-card"><div className="method-card-icon amber"><Radio size={17} /></div><span className="eyebrow">03 / Evidence chain</span><h2>Runtime + compiler signals</h2><p>Findings combine eBPF-style samples, allocator events, pprof profiles, and LLVM pass output. Each recommendation keeps its originating code region.</p><div className="evidence-chips"><span>eBPF sample</span><span>LLVM IR</span><span>pprof</span></div></div></div>
-      <div className="panel ingestion-panel"><div className="ingestion-header"><div><span className="eyebrow">Future boundary / collector API</span><h2>Bring your own signal.</h2><p>The dashboard is ready for a static-analysis report or eBPF telemetry stream without changing the analysis surface.</p></div><span className="api-chip"><Binary size={14} />v0.1 schema</span></div><div className="ingestion-grid"><div><span className="eyebrow">accepted source</span><strong>static-analysis.json</strong><small>LLVM pass findings, code regions, projected deltas</small></div><div><span className="eyebrow">accepted source</span><strong>ebpf-stream</strong><small>service samples, residency, allocator and wakeup events</small></div><div><span className="eyebrow">next step</span><strong>POST /api/profile</strong><small>Replace demo run with a persisted profiling dataset</small></div></div><button className="button button-primary" onClick={() => toast.success("Collector spec downloaded", { description: "The demo schema is ready for implementation." })}><Download size={15} />Download schema draft</button></div>
+      <div className="panel ingestion-panel"><div className="ingestion-header"><div><span className="eyebrow">Live boundary / collector API</span><h2>Bring your own signal.</h2><p>The dashboard normalizes authenticated OTLP/eBPF telemetry into energy, carbon, service, and function-level views.</p></div><span className="api-chip"><Binary size={14} />POST /v1/metrics</span></div><div className="ingestion-grid"><div><span className="eyebrow">accepted source</span><strong>static-analysis.json</strong><small>LLVM pass findings, code regions, projected deltas</small></div><div><span className="eyebrow">accepted source</span><strong>ebpf-stream</strong><small>service samples, residency, allocator and wakeup events</small></div><div><span className="eyebrow">calculation</span><strong>J → kWh → gCO₂e</strong><small>CPU-time fallback uses PROFILER_CPU_WATTS</small></div></div><button className="button button-primary" onClick={() => toast.success("Collector contract copied", { description: "POST /v1/metrics with an OTLP resourceMetrics payload and EBPF_OTLP_TOKEN." })}><Download size={15} />Copy collector contract</button></div>
     </>
   );
 

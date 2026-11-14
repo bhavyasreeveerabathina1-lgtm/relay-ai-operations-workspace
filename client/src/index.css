@@ -127,6 +127,9 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .legend-swatch { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-faint); }
 .legend-swatch.lime { background: var(--lime); } .legend-swatch.blue { background: var(--blue); } .legend-swatch.coral { background: var(--coral); } .legend-swatch.muted { background: #50605a; }
 .chart-wrap { height: 245px; margin-top: 23px; }
+.function-panel { grid-column: 1 / -1; margin-top: 12px; padding: 21px; }
+.function-chart { height: 230px; }
+.empty-live-state { display: flex; align-items: center; justify-content: center; gap: 9px; height: 150px; margin-top: 18px; color: var(--text-faint); border: 1px dashed var(--line-soft); border-radius: 7px; font: 11px/1.5 "IBM Plex Mono", monospace; }
 .chart-footnote { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; color: var(--text-faint); font: 10px/1 "IBM Plex Mono", monospace; }
 .telemetry-mark { display: inline-block; width: 18px; height: 8px; margin-right: 6px; vertical-align: -1px; border-top: 1px solid var(--lime); border-bottom: 1px solid var(--lime); opacity: .7; }
 .run-panel { padding: 21px; }

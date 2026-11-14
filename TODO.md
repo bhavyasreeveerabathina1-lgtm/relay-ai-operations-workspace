@@ -44,4 +44,7 @@
 - [x] Expose authenticated `POST /v1/metrics` for OTLP/eBPF JSON batches using `EBPF_OTLP_TOKEN`.
 - [x] Expose authenticated `POST /api/llvm/ingest` for LLVM/static-analysis JSON reports using `LLVM_INGEST_TOKEN`.
 - [x] Expose `GET /api/ingest/status` without secret values so the dashboard can show simulation versus live mode.
+- [x] Normalize accepted OTLP/eBPF metric points into Joules, kWh, gCO₂e, service aggregates, function hotspots, and time-series buckets.
+- [x] Expose `GET /api/metrics/live` and switch the dashboard from simulation fallback to live mode after the first accepted OTLP batch.
+- [x] Drive dashboard energy, carbon, service, trend, and function-level profiler charts from the normalized live snapshot.
 - [ ] Connect a persisted profiling dataset and provider-specific metric adapters after target resource identifiers are confirmed.

@@ -24,7 +24,7 @@ Example shape:
 }
 ```
 
-The current release accepts and bounds the stream in memory so the transport can be validated safely. Persisted profiling runs and metric-to-service normalization are the next data-plane step.
+Each accepted OTLP batch is normalized immediately. Joule/kWh metrics are used directly; CPU-time metrics are converted with `PROFILER_CPU_WATTS` (50 W by default). Carbon is derived from `CARBON_INTENSITY_G_PER_KWH` (400 gCO₂e/kWh by default). `service.name`, `code.function`, `function.name`, `function`, and `span.name` attributes populate service and function aggregates. The normalized snapshot is bounded in process memory and exposed at `GET /api/metrics/live`.
 
 ## LLVM reports
 
@@ -32,7 +32,7 @@ Send one report object or an array of report objects to `POST /api/llvm/ingest` 
 
 ## Status
 
-`GET /api/ingest/status` is unauthenticated and returns the current mode and readiness of the two ingestion tokens. It never returns secret values. The UI reads this endpoint and labels the header `simulation fallback` unless `PROFILER_DATA_MODE=live` is set.
+`GET /api/ingest/status` is unauthenticated and returns the current mode and readiness of the two ingestion tokens. It never returns secret values. The UI polls `GET /api/metrics/live` every three seconds and labels the header `live sources` as soon as an authenticated OTLP batch has been accepted. Before the first batch, it stays in simulation fallback mode. The live snapshot drives the energy, carbon, service, trend, and function-profiler charts.
 
 ## Provider adapters
 
