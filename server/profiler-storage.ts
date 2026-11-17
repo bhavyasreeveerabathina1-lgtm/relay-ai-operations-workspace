@@ -175,6 +175,23 @@ export async function loadProfilerSamples(): Promise<NormalizedSample[]> {
   }
 }
 
+export async function resetProfilerStorage() {
+  if (!await ensureProfilerStorage()) return null;
+  const db = await getDb();
+  if (!db) return null;
+  try {
+    await db.transaction(async tx => {
+      await tx.delete(profilerSamples);
+      await tx.delete(profilerSnapshots);
+      await tx.delete(profilerBatches);
+    });
+    return { cleared: true, backend: "managed-mysql" } as const;
+  } catch (error) {
+    console.error("[ProfilerStorage] Failed to reset profiler storage:", error);
+    return null;
+  }
+}
+
 export async function getProfilerStorageStatus() {
   const available = await ensureProfilerStorage();
   return { available, backend: available ? "managed-mysql" : "unavailable" } as const;

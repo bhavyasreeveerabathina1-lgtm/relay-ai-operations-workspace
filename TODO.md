@@ -49,4 +49,5 @@
 - [x] Drive dashboard energy, carbon, service, trend, and function-level profiler charts from the normalized live snapshot.
 - [x] Persist raw OTLP/eBPF batches, normalized samples, and latest service/function aggregate snapshots in the managed database.
 - [x] Hydrate `GET /api/metrics/live` from durable storage before the server accepts traffic, and extend existing totals when new batches arrive after restart.
+- [x] Add authenticated `POST /api/metrics/reset` using `EBPF_OTLP_TOKEN` to clear raw batches, normalized samples, aggregate snapshots, and in-memory live state.
 - [ ] Connect provider-specific metric adapters after target AWS, GCP, Azure, and Electricity Maps resource identifiers are confirmed.

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
-import { ensureProfilerStorage, loadLatestProfilerSnapshot, loadProfilerSamples, persistLlvmBatch, persistOtlpBatch } from "./profiler-storage";
+import { ensureProfilerStorage, loadLatestProfilerSnapshot, loadProfilerSamples, persistLlvmBatch, persistOtlpBatch, resetProfilerStorage } from "./profiler-storage";
 
 type JsonRecord = Record<string, unknown>;
 type StoredBatch = { receivedAt: string; kind: "otlp" | "llvm"; payload: unknown; bytes: number };
@@ -240,6 +240,20 @@ export async function registerIngestionRoutes(app: { post: Function; get: Functi
   liveSnapshot = await loadLatestProfilerSnapshot();
   let persistedSamples = await loadProfilerSamples();
   let persistedBatchCount = liveSnapshot?.batchCount ?? 0;
+
+  app.post("/api/metrics/reset", async (request: Request, response: Response) => {
+    if (!requireToken(request, response, process.env.EBPF_OTLP_TOKEN, "EBPF_OTLP_TOKEN")) return;
+    const result = await resetProfilerStorage();
+    if (!result) {
+      response.status(503).json({ error: "Profiler storage is unavailable; no data was cleared" });
+      return;
+    }
+    batches.length = 0;
+    persistedSamples = [];
+    persistedBatchCount = 0;
+    liveSnapshot = null;
+    response.json({ ...result, message: "All raw profiler batches, normalized samples, and aggregate snapshots were cleared." });
+  });
 
   app.post("/v1/metrics", (request: Request, response: Response) => {
     if (!requireToken(request, response, process.env.EBPF_OTLP_TOKEN, "EBPF_OTLP_TOKEN")) return;

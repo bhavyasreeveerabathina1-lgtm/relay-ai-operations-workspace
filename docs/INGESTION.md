@@ -30,6 +30,10 @@ Each accepted OTLP batch is normalized immediately. Joule/kWh metrics are used d
 
 Send one report object or an array of report objects to `POST /api/llvm/ingest` with an `Authorization: Bearer <LLVM_INGEST_TOKEN>` header. Reports are accepted as JSON and buffered with a `202 Accepted` response. The endpoint intentionally leaves report-specific fields open so a custom LLVM pass can evolve its schema without changing the transport boundary.
 
+## Reset
+
+`POST /api/metrics/reset` uses the same `Authorization: Bearer <EBPF_OTLP_TOKEN>` header as OTLP ingestion. It clears raw profiler batches, normalized samples, and aggregate snapshots from the managed database and resets the in-process live state. The endpoint is intentionally not called during deployment or testing; invoke it only when you explicitly want a clean recording window.
+
 ## Status
 
 `GET /api/ingest/status` is unauthenticated and returns the current mode and readiness of the two ingestion tokens. It never returns secret values. The UI polls `GET /api/metrics/live` every three seconds and labels the header `live sources` as soon as an authenticated OTLP batch has been accepted. Before the first batch, it stays in simulation fallback mode. The live snapshot drives the energy, carbon, service, trend, and function-profiler charts.
