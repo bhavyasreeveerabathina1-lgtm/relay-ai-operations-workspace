@@ -8,6 +8,7 @@ import { appRouter } from "../routers";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 import { registerIngestionRoutes } from "../ingestion";
+import { registerOpsRoutes } from "../ops";
 
 async function startServer() {
   const app = express();
@@ -20,6 +21,7 @@ async function startServer() {
     res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
   });
   await registerIngestionRoutes(app);
+  await registerOpsRoutes(app);
   registerOAuthRoutes(app);
   // tRPC API
   app.use(

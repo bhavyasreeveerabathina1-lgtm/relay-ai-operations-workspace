@@ -1,3 +1,3 @@
 export default {
-  logoUrl: "https://dummyimage.com/256x256/111918/c8f169.png&text=C%3E",
+  logoUrl: "https://dummyimage.com/256x256/173a33/f7f5ef.png&text=R",
 };

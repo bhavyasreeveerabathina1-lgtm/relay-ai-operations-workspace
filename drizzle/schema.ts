@@ -56,3 +56,43 @@ export const profilerSnapshots = mysqlTable("profiler_snapshots", {
   metricCount: int("metric_count").notNull(),
   snapshotJson: longtext("snapshot_json").notNull(),
 });
+
+export const opsTickets = mysqlTable("ops_tickets", {
+  id: int("id").autoincrement().primaryKey(),
+  customerName: varchar("customer_name", { length: 160 }).notNull(),
+  customerEmail: varchar("customer_email", { length: 320 }),
+  channel: varchar("channel", { length: 64 }).notNull(),
+  subject: varchar("subject", { length: 255 }).notNull(),
+  message: longtext("message").notNull(),
+  status: mysqlEnum("status", ["new", "in_progress", "waiting", "resolved"]).notNull(),
+  priority: mysqlEnum("priority", ["low", "normal", "high", "urgent"]).notNull(),
+  category: varchar("category", { length: 80 }).notNull(),
+  sentiment: varchar("sentiment", { length: 40 }).notNull(),
+  aiSummary: text("ai_summary"),
+  aiReply: longtext("ai_reply"),
+  createdAt: timestamp("created_at").notNull(),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+export const opsLeads = mysqlTable("ops_leads", {
+  id: int("id").autoincrement().primaryKey(),
+  name: varchar("name", { length: 160 }).notNull(),
+  company: varchar("company", { length: 180 }).notNull(),
+  email: varchar("email", { length: 320 }).notNull(),
+  context: longtext("context").notNull(),
+  stage: mysqlEnum("stage", ["new", "contacted", "qualified", "won", "lost"]).notNull(),
+  nextAction: varchar("next_action", { length: 255 }).notNull(),
+  aiDraft: longtext("ai_draft").notNull(),
+  createdAt: timestamp("created_at").notNull(),
+  updatedAt: timestamp("updated_at").notNull(),
+});
+
+export const opsRecords = mysqlTable("ops_records", {
+  id: int("id").autoincrement().primaryKey(),
+  recordType: varchar("record_type", { length: 80 }).notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  sourceText: longtext("source_text").notNull(),
+  fieldsJson: longtext("fields_json").notNull(),
+  status: mysqlEnum("status", ["ready", "needs_review"]).notNull(),
+  createdAt: timestamp("created_at").notNull(),
+});
