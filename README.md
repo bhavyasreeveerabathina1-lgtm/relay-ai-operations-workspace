@@ -2,9 +2,9 @@
 
 > Workflow automation, text extraction, and ticket triage for small teams.
 
+[![CI](https://github.com/bhavyasreeveerabathina1-lgtm/relay-ai-operations-workspace/actions/workflows/ci.yml/badge.svg)](https://github.com/bhavyasreeveerabathina1-lgtm/relay-ai-operations-workspace/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9%2B-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![Tests](https://img.shields.io/badge/tests-6%20passing-2ea44f)](./server)
-[![Build](https://img.shields.io/badge/build-passing-2ea44f)](./package.json)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 
 Relay turns unstructured customer messages, business documents, and sales notes into reviewable work. It combines AI-assisted classification and drafting with deterministic fallbacks, human review checkpoints, and a small operations command center.
 
@@ -88,3 +88,9 @@ pnpm build      # production client and server build
 ```
 
 The original OTLP/eBPF and LLVM ingestion boundary remains documented in [`docs/INGESTION.md`](./docs/INGESTION.md).
+
+## Security & License
+
+- **CI verification:** [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) runs `pnpm check`, `pnpm test`, and `pnpm build` on every push and pull request to `main`.
+- **Security policy:** see [`SECURITY.md`](./SECURITY.md) for prototype boundaries and reporting guidelines.
+- **License:** [MIT License](./LICENSE).
